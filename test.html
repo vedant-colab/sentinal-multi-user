@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+
+<html>
+<head>
+  <title>Realtime Editor Test</title>
+  <style>
+    body { font-family: Arial; padding: 20px; }
+    textarea { width: 100%; height: 200px; font-family: monospace; }
+  </style>
+</head>
+<body>
+
+<h2>Realtime Editor Test</h2>
+
+<textarea id="editor"></textarea>
+
+<script>
+  const docId = "3aa87af2-1c3d-4413-91c0-a7558a9e8f62";
+  const ws = new WebSocket(`ws://localhost:8081/ws/${docId}`);
+
+  let content = "";
+  let isApplyingRemote = false;
+
+  const editor = document.getElementById("editor");
+
+  ws.onopen = () => {
+    console.log("Connected");
+  };
+
+  ws.onmessage = (event) => {
+    const data = event.data;
+
+    // initial full content (string)
+    if (data[0] !== "{") {
+      content = data;
+      isApplyingRemote = true;
+      editor.value = content;
+      isApplyingRemote = false;
+      return;
+    }
+
+    // operation
+    const op = JSON.parse(data);
+
+    isApplyingRemote = true;
+
+    if (op.type === "insert") {
+      content =
+        content.slice(0, op.pos) +
+        op.text +
+        content.slice(op.pos);
+    }
+
+    if (op.type === "delete") {
+      content =
+        content.slice(0, op.pos) +
+        content.slice(op.pos + op.len);
+    }
+
+    editor.value = content;
+
+    isApplyingRemote = false;
+  };
+
+  editor.addEventListener("input", (e) => {
+    if (isApplyingRemote) return;
+
+    const newContent = editor.value;
+
+    // naive diff (simple, not optimal)
+    let i = 0;
+    while (i < content.length && i < newContent.length && content[i] === newContent[i]) {
+      i++;
+    }
+
+    // deletion
+    if (content.length > newContent.length) {
+      const len = content.length - newContent.length;
+
+      ws.send(JSON.stringify({
+        type: "delete",
+        pos: i,
+        len: len
+      }));
+    } 
+    // insertion
+    else {
+      const text = newContent.slice(i);
+
+      ws.send(JSON.stringify({
+        type: "insert",
+        pos: i,
+        text: text
+      }));
+    }
+
+    content = newContent;
+  });
+</script>
+
+</body>
+</html>
